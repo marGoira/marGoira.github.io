@@ -64,7 +64,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 input[type=text] { font: inherit; background: var(--void); color: var(--ink); border: 2px solid var(--line); padding: 4px 8px; width: 100%; }
 
 .lead { margin: 0; color: var(--dim); max-width: 65ch; }
-.tree { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tree { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 980px) { .tree { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.warehouse { margin: 0 0 4px; }
 @media (max-width: 760px) { .tree { grid-template-columns: minmax(0, 1fr); } }
 .branch { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .branch h3 { font-family: var(--display); font-size: 11px; margin: 0 0 4px; color: var(--cyan); letter-spacing: .08em; }
@@ -120,6 +122,7 @@ footer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify
 .news-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .news-release h3 { font-family: var(--display); font-size: 12px; margin: 6px 0 2px; color: var(--amber); display: flex; gap: 10px; align-items: center; }
 .news-release ul { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.news-release ul ul { margin-top: 6px; }
 .news-release + .news-release { border-top: 2px dashed var(--line); padding-top: 10px; }
 .news code { font-family: var(--body); color: var(--cyan); }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--panel2); border: 2px solid var(--amber); padding: 10px 14px; font-size: 20px; max-width: calc(100% - 32px); z-index: 5; }

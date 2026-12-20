@@ -2,7 +2,7 @@
  * Tech tree. Effects are calculated in state/stats.ts, so a new technology =
  * a row here + its effect in the stats() function.
  */
-export type Branch = "Engines" | "Fuels" | "Physics";
+export type Branch = "Engines" | "Fuels" | "Physics" | "Mining";
 
 export interface Tech {
   id: string;
@@ -10,16 +10,19 @@ export interface Tech {
   name: string;
   desc: string;
   effect: string;
+  /** Research points */
   cost: number;
+  /** Ore taken from the warehouse, by mineral id (see data/mines.ts) */
+  ore?: Record<string, number>;
   requires: string[];
 }
 
-export const BRANCHES: Branch[] = ["Engines", "Fuels", "Physics"];
+export const BRANCHES: Branch[] = ["Engines", "Fuels", "Physics", "Mining"];
 
 export const TECH: Tech[] = [
   { id: "m1", branch: "Engines", name: "Bell Nozzle", desc: "A better-shaped nozzle expels the exhaust more efficiently.", effect: "Thrust +20%", cost: 20, requires: [] },
   { id: "m2", branch: "Engines", name: "Ion Drive", desc: "Electrically accelerated ions: weak thrust, huge endurance on long trips.", effect: "Range +3", cost: 50, requires: ["m1"] },
-  { id: "m3", branch: "Engines", name: "Fusion Pulse", desc: "Tiny fusion explosions push the ship like a giant engine.", effect: "Thrust +30%, range +4", cost: 120, requires: ["m2", "p2"] },
+  { id: "m3", branch: "Engines", name: "Fusion Pulse", desc: "Tiny fusion explosions push the ship like a giant engine.", effect: "Thrust +30%, range +4", cost: 120, ore: { helium3: 6 }, requires: ["m2", "p2"] },
   { id: "m4", branch: "Engines", name: "Quantum Resonator", desc: "A fictional drive that draws energy from vacuum fluctuations.", effect: "Range +6", cost: 250, requires: ["m3"] },
 
   { id: "p1", branch: "Fuels", name: "Methane and Oxygen", desc: "A cleaner-burning mix that could one day be produced on Mars.", effect: "Tank +30%", cost: 20, requires: [] },
@@ -31,6 +34,12 @@ export const TECH: Tech[] = [
   { id: "f2", branch: "Physics", name: "Oberth Effect", desc: "Burning deep in a gravity well, at high speed, yields more kinetic energy.", effect: "Burns near a planet −40%, autopilot −25% range", cost: 50, requires: ["f1"] },
   { id: "f3", branch: "Physics", name: "Gyro Stabilizer", desc: "Gyroscopes keep the ship upright when you let go of the controls.", effect: "Automatic levelling, turning +50%", cost: 80, requires: ["f1"] },
   { id: "f4", branch: "Physics", name: "Spacetime Curvature", desc: "Einstein's theory: mass bends space, and the curves can be cut short.", effect: "Range +3", cost: 150, requires: ["f2"] },
+  { id: "k1", branch: "Mining", name: "Diamond Drill", desc: "A drill head studded with synthetic diamond bites through the hardest volcanic rock.", effect: "Drills basalt, rock and ore 30% faster", cost: 40, ore: { ilmenite: 10 }, requires: [] },
+  { id: "k2", branch: "Mining", name: "Helmet Floodlight", desc: "A brighter, wider beam for the dark depths of the mine.", effect: "See much further underground", cost: 25, ore: { ilmenite: 4 }, requires: [] },
+  { id: "k3", branch: "Mining", name: "Plasma Charge", desc: "A bigger explosive that vaporizes rock in a wide radius. Keep your distance.", effect: "Bombs reach 3 cells and break basalt, but hit harder", cost: 60, ore: { ilmenite: 8, helium3: 2 }, requires: ["k1"] },
+  { id: "k4", branch: "Mining", name: "Pressure Suit", desc: "Layered armor and a bigger oxygen supply for long shifts underground.", effect: "Blast damage −40%, oxygen +20%", cost: 70, ore: { ilmenite: 12, helium3: 3 }, requires: ["k2"] },
+  { id: "k5", branch: "Mining", name: "Chain Charge", desc: "The shock wave races along open tunnels and cracks the walls beside them.", effect: "Blasts travel up to 5 cells along tunnels", cost: 120, ore: { helium3: 6 }, requires: ["k3"] },
+
   { id: "f5", branch: "Physics", name: "Wormhole Theory", desc: "Two distant points can be joined by a tunnel. Is there enough energy to open it?", effect: "Opens a wormhole to another galaxy", cost: 300, requires: ["f4", "m3"] },
 ];
 
