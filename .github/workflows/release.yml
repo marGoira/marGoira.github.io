@@ -1,0 +1,52 @@
+# Tags the commit and creates a GitHub Release whenever main gets a version
+# that has not been released yet. Notes come from CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Read version
+        id: v
+        run: echo "version=$(node -p "require('./web/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Check changelog
+        run: node web/scripts/changelog.mjs check
+
+      - name: Already released?
+        id: tag
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${{ steps.v.outputs.version }}" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create tag and release
+        if: steps.tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          node web/scripts/changelog.mjs notes "$VERSION" > notes.md
+          {
+            cat notes.md
+            echo
+            echo "Play it: https://${{ github.repository_owner }}.github.io/"
+          } > release.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Kantama v$VERSION" --notes-file release.md

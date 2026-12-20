@@ -113,5 +113,14 @@ input[type=text] { font: inherit; background: var(--void); color: var(--ink); bo
 footer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; color: var(--dim); border-top: 2px dashed var(--line); padding-top: 12px; }
 .toggle { display: flex; gap: 8px; align-items: center; }
 .toggle input { width: 20px; height: 20px; accent-color: var(--amber); }
+.linkbtn { background: none; border: 0; padding: 10px 4px; color: var(--cyan); font-family: var(--display); font-size: 10px; text-decoration: underline; text-underline-offset: 4px; }
+.modal { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(4, 5, 10, .8);
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.panel.news { width: 100%; max-width: 520px; max-height: 100%; overflow-y: auto; }
+.news-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.news-release h3 { font-family: var(--display); font-size: 12px; margin: 6px 0 2px; color: var(--amber); display: flex; gap: 10px; align-items: center; }
+.news-release ul { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.news-release + .news-release { border-top: 2px dashed var(--line); padding-top: 10px; }
+.news code { font-family: var(--body); color: var(--cyan); }
 #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--panel2); border: 2px solid var(--amber); padding: 10px 14px; font-size: 20px; max-width: calc(100% - 32px); z-index: 5; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

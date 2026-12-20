@@ -15,6 +15,7 @@ import { MineScene } from "./scenes/mineScene";
 import type { Scene } from "./scenes/scene";
 import { renderTechTree } from "./ui/techTree";
 import { renderYard } from "./ui/yard";
+import { initWhatsNew } from "./ui/whatsNew";
 
 type View = "map" | "tech" | "yard" | "orbit" | "land" | "mine";
 const VIEWS: View[] = ["map", "tech", "yard", "orbit", "land", "mine"];
@@ -134,9 +135,12 @@ show("map");
 const startMine = import.meta.env.DEV && location.hash.startsWith("#mine-")
   ? location.hash.slice(6)
   : (import.meta.env.VITE_START_MINE as string | undefined);
-if (startMine && MineScene.available(startMine)) {
-  mine.start(startMine);
+const startedInMine = !!startMine && MineScene.available(startMine);
+if (startedInMine) {
+  mine.start(startMine!);
   show("mine");
 }
+const returning = Object.keys(state.visits).length > 0 || state.tech.length > 0 || state.credits > 0;
+initWhatsNew(returning, !startedInMine);
 requestAnimationFrame(loop);
 void initCloudSave((msg) => ($("syncStatus").textContent = msg)).then(() => { easy.checked = state.easy; if (view === "map") map.render(); });
