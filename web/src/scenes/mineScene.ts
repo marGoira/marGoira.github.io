@@ -1,17 +1,20 @@
 /**
  * The mine under a landing site, seen in 3/4 view.
  * Walk and drill through the grid, drop bombs, carry ore back to the pad next to the lander.
- * The pad unloads the cargo hold and refills oxygen. Bombs are limited per visit. Lifting off sells what was unloaded.
+ * The pad unloads the cargo hold and refills oxygen. Bombs are limited per visit.
+ * Lifting off sends the unloaded ore to the warehouse, where it is sold or spent on research.
+ * Drill, bombs, lamp, suit and capacities come from state/mining.ts.
  */
 import { planetById, type Planet } from "../data/planets";
 import { mineFor, type MineDef, type Mineral } from "../data/mines";
-import { BOMBS, BOMBS_PER_VISIT, blastDamage, type BombType } from "../data/bombs";
+import { blastDamage, type BombType } from "../data/bombs";
+import { miningStats, type MiningStats } from "../state/mining";
 import { $, canvas2d, clamp, fmt, toast } from "../core/util";
 import { consumePress, input } from "../core/input";
 import { commit, state } from "../state/gameState";
 import { planetName } from "../state/stats";
 import { drawShip } from "../render/ship";
-import { bombBreaks, COLS, DRILL_TIME, generateMine, idx, inside, isOre, ROWS, T, type MineMap, type Tile } from "./mine/mineMap";
+import { bombBreaks, COLS, drillTime, generateMine, idx, inside, isOre, ROWS, T, type MineMap, type Tile } from "./mine/mineMap";
 import { drawAstronaut, drawBlock, drawBomb, drawFloor, drawPad, drawPickup, TD, TW } from "./mine/mineRender";
 import { showResult, type Scene } from "./scene";
 
@@ -20,7 +23,6 @@ const W = 320, H = 200;
 const Z = 2;
 const VW = W / Z, VH = H / Z;
 const WALK_SPEED = 4.5; // cells per second
-const CARGO_MAX = 8;
 
 interface Bomb { c: number; r: number; fuse: number; type: BombType }
 interface Pickup { c: number; r: number; m: Mineral }
@@ -47,7 +49,8 @@ export class MineScene implements Scene {
 
   private o2 = 0; private o2Max = 0;
   private health = 100;
-  private bombsLeft = BOMBS_PER_VISIT;
+  private ms: MiningStats = miningStats();
+  private bombsLeft = 0;
   private cargo: Mineral[] = [];
   private unloaded: Record<string, number> = {};
   private seenThisRun = new Set<string>();
@@ -75,10 +78,11 @@ export class MineScene implements Scene {
     this.py = this.tr = this.map.spawn.r;
     this.moving = false;
     this.facing = { dx: 0, dy: 1 };
-    this.o2Max = def.oxygen * (state.easy ? 1.6 : 1);
+    this.ms = miningStats();
+    this.o2Max = def.oxygen * this.ms.oxygenMult * (state.easy ? 1.6 : 1);
     this.o2 = this.o2Max;
     this.health = 100;
-    this.bombsLeft = BOMBS_PER_VISIT;
+    this.bombsLeft = this.ms.bombs;
     this.cargo = [];
     this.unloaded = {};
     this.seenThisRun.clear();
@@ -144,18 +148,19 @@ export class MineScene implements Scene {
       if (!this.bombAt(c, r)) { this.tc = c; this.tr = r; this.moving = true; }
       return;
     }
-    if (!isFinite(DRILL_TIME[t])) {
+    const time = drillTime(t, this.ms.drillTier);
+    if (!isFinite(time)) {
       this.drilling = false;
       if (this.t - this.hardHintAt > 3) {
         this.hardHintAt = this.t;
-        toast(t === T.BASALT ? "Basalt is too hard for this drill. A better drill is coming to the research tree." : "Bedrock. Nothing gets through this.");
+        toast(t === T.BASALT ? "Basalt is too hard for this drill. Research the Diamond Drill in the Mining branch." : "Bedrock. Nothing gets through this.");
       }
       return;
     }
     // drill
     this.drilling = true;
     const i = idx(c, r);
-    this.map.hp[i] -= dt;
+    this.map.hp[i] -= dt / time;
     if (Math.random() < dt * 30) this.spark(c, r);
     if (this.map.hp[i] <= 0) this.breakCell(c, r, true);
   }
@@ -164,7 +169,7 @@ export class MineScene implements Scene {
     if (consumePress("bomb")) {
       const { c, r } = this.cell();
       if (this.bombsLeft > 0 && !this.bombAt(c, r) && !this.onPadCell(c, r)) {
-        const type = BOMBS.charge;
+        const type = this.ms.bomb;
         this.bombs.push({ c, r, fuse: type.fuse, type });
         this.bombsLeft--;
         if (this.bombsLeft === 0) toast("That was your last bomb for this visit.");
@@ -185,6 +190,7 @@ export class MineScene implements Scene {
     this.shake = 0.35;
     const me = this.cell();
     const reach = b.type.radius;
+    const breaks = (t: Tile) => bombBreaks(t, b.type.breaksBasalt);
     let hitDist = -1;
     for (let dr = -reach; dr <= reach; dr++) {
       for (let dc = -reach; dc <= reach; dc++) {
@@ -192,18 +198,50 @@ export class MineScene implements Scene {
         const c = b.c + dc, r = b.r + dr;
         if (!inside(c, r)) continue;
         const t = this.tile(c, r);
-        if (t === T.FLOOR || bombBreaks(t)) this.flashes.push({ c, r, life: 0.3 });
-        if (bombBreaks(t)) this.breakCell(c, r, false);
+        if (t === T.FLOOR || breaks(t)) this.flashes.push({ c, r, life: 0.3 });
+        if (breaks(t)) this.breakCell(c, r, false);
         const other = this.bombAt(c, r);
         if (other && other.fuse > 0.08) other.fuse = 0.08; // chain reaction
         if (me.c === c && me.r === r) hitDist = Math.abs(dc) + Math.abs(dr);
       }
     }
+    if (this.ms.chain) {
+      const d = this.chainBlast(b, breaks);
+      if (d >= 0 && (hitDist < 0 || d < hitDist)) hitDist = d;
+    }
     if (hitDist >= 0) {
-      this.health -= blastDamage(b.type, hitDist);
+      this.health -= blastDamage(b.type, Math.min(hitDist, b.type.radius)) * this.ms.blastResist;
       this.shake = 0.6;
       toast(this.health > 0 ? `Caught in the blast! Suit at ${Math.max(0, Math.round(this.health))} %.` : "Suit breached!");
     }
+  }
+
+  /**
+   * Chain Charge: the shock wave runs up to CHAIN_REACH cells along open tunnels from the bomb
+   * and breaks the walls beside them. Returns the player's tunnel distance if reached, else -1.
+   */
+  private chainBlast(b: Bomb, breaks: (t: Tile) => boolean): number {
+    const CHAIN_REACH = 5;
+    const me = this.cell();
+    const dist = new Map<number, number>([[idx(b.c, b.r), 0]]);
+    const queue: [number, number][] = [[b.c, b.r]];
+    const toBreak: [number, number][] = [];
+    let hit = -1;
+    while (queue.length) {
+      const [c, r] = queue.shift()!;
+      const d = dist.get(idx(c, r))!;
+      if (c === me.c && r === me.r) hit = d;
+      if (d > b.type.radius) this.flashes.push({ c, r, life: 0.3 });
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr;
+        if (!inside(nc, nr) || dist.has(idx(nc, nr))) continue;
+        const t = this.tile(nc, nr);
+        if (t === T.FLOOR && d < CHAIN_REACH) { dist.set(idx(nc, nr), d + 1); queue.push([nc, nr]); }
+        else if (t !== T.FLOOR && breaks(t)) { dist.set(idx(nc, nr), d + 1); toBreak.push([nc, nr]); }
+      }
+    }
+    for (const [c, r] of toBreak) if (breaks(this.tile(c, r))) { this.flashes.push({ c, r, life: 0.3 }); this.breakCell(c, r, false); }
+    return hit;
   }
 
   private breakCell(c: number, r: number, byDrill: boolean): void {
@@ -216,7 +254,7 @@ export class MineScene implements Scene {
     for (let k = 0; k < (byDrill ? 5 : 8); k++) this.addDebris(c, r, color, byDrill ? 30 : 70);
     if (!isOre(t)) return;
     const m = t === T.ORE_RARE ? this.def.rare : this.def.common;
-    if (byDrill && this.cargo.length < CARGO_MAX) this.takeOre(m);
+    if (byDrill && this.cargo.length < this.ms.cargo) this.takeOre(m);
     else {
       this.pickups.push({ c, r, m });
       if (byDrill) toast("Cargo hold full. Take the ore back to the pad.");
@@ -235,7 +273,7 @@ export class MineScene implements Scene {
     const { c, r } = this.cell();
     const here = this.pickups.filter((p) => p.c === c && p.r === r);
     for (const p of here) {
-      if (this.cargo.length >= CARGO_MAX) break;
+      if (this.cargo.length >= this.ms.cargo) break;
       this.takeOre(p.m);
       this.pickups = this.pickups.filter((x) => x !== p);
     }
@@ -263,18 +301,19 @@ export class MineScene implements Scene {
     const lost = this.cargo.length;
     this.cargo = [];
     const minerals = [this.def.common, this.def.rare];
-    let cr = 0, rp = 0;
+    let value = 0, rp = 0;
     const rows = minerals.map((m) => {
       const n = this.unloaded[m.id] ?? 0;
-      cr += n * m.credits; rp += n * m.research;
-      return `<dt>${m.name}</dt><dd>${n} × ${m.credits} CR${m.research ? ` + ${m.research} RP` : ""}</dd>`;
+      value += n * m.credits; rp += n * m.research;
+      return `<dt>${m.name}</dt><dd>+${n} to the warehouse</dd>`;
     }).join("");
     commit((s) => {
-      s.credits += cr;
       s.research += rp;
       for (const m of minerals) {
         const n = this.unloaded[m.id] ?? 0;
-        if (n) s.minerals[m.id] = (s.minerals[m.id] ?? 0) + n;
+        if (!n) continue;
+        s.minerals[m.id] = (s.minerals[m.id] ?? 0) + n;
+        s.ore[m.id] = (s.ore[m.id] ?? 0) + n;
       }
     });
     const head = kind === "liftoff"
@@ -284,7 +323,8 @@ export class MineScene implements Scene {
         : `<span class="label warn">Suit breached</span><h2>Emergency recall</h2>`;
     const lostTxt = lost ? `<p class="fact warn">${lost} ore still in the hold was lost. Unload on the pad before it is too late.</p>` : "";
     window.setTimeout(() => showResult($("mineResult"),
-      `${head}<dl class="kv">${rows}<dt>Total</dt><dd class="amber">+${fmt(cr)} CR</dd>${rp ? `<dt>Research</dt><dd class="cyan">+${fmt(rp)} RP</dd>` : ""}</dl>${lostTxt}`,
+      `${head}<dl class="kv">${rows}<dt>Worth</dt><dd class="amber">${fmt(value)} CR</dd>${rp ? `<dt>Research</dt><dd class="cyan">+${fmt(rp)} RP</dd>` : ""}</dl>
+       <p class="fact">Sell ore in the shipyard, or keep it: Mining research needs it.</p>${lostTxt}`,
       [
         { label: "Mine again", onClick: () => this.start(this.planet.id) },
         { label: "Back to star map", ghost: true, onClick: () => this.cb.toMap() },
@@ -356,8 +396,7 @@ export class MineScene implements Scene {
         const t = this.tile(c, r);
         if (t === T.FLOOR) continue;
         const i = idx(c, r);
-        const full = DRILL_TIME[t];
-        const dmg = isFinite(full) && full > 0 ? 1 - this.map.hp[i] / full : 0;
+        const dmg = 1 - this.map.hp[i];
         drawBlock(x, c * TW - camX, r * TD - camY, c, r, t, this.def, dmg, this.t);
       }
       if (r === this.map.pad.r - 1) this.drawLander(camX, camY);
@@ -385,10 +424,11 @@ export class MineScene implements Scene {
 
     // darkness: the helmet lamp matters more the deeper you go
     const depth = Math.max(0, this.py - 4);
-    const dark = Math.min(0.9, depth * 0.06);
+    const lamp = this.ms.lamp;
+    const dark = Math.min(lamp.maxDark, depth * 0.06);
     if (dark > 0.02) {
       const lx = this.px * TW + 8 - camX, ly = this.py * TD + 4 - camY;
-      const g = x.createRadialGradient(lx, ly, 16, lx, ly, 70);
+      const g = x.createRadialGradient(lx, ly, lamp.inner, lx, ly, lamp.outer);
       g.addColorStop(0, "rgba(0,0,0,0)");
       g.addColorStop(1, `rgba(0,0,0,${dark})`);
       x.fillStyle = g;
@@ -415,8 +455,8 @@ export class MineScene implements Scene {
     $("mineHud").innerHTML = `
       <span>O₂${bar(o2, o2 < 0.25)}</span>
       <span class="${this.health < 40 ? "bad" : ""}">SUIT ${Math.max(0, Math.round(this.health))} %</span>
-      <span class="${this.cargo.length >= CARGO_MAX ? "bad" : ""}">HOLD ${this.cargo.length}/${CARGO_MAX} · ${fmt(this.cargoValue())} CR</span>
-      <span class="${this.bombsLeft === 0 ? "bad" : ""}">BOMBS ${this.bombsLeft}/${BOMBS_PER_VISIT}</span>
+      <span class="${this.cargo.length >= this.ms.cargo ? "bad" : ""}">HOLD ${this.cargo.length}/${this.ms.cargo} · ${fmt(this.cargoValue())} CR</span>
+      <span class="${this.bombsLeft === 0 ? "bad" : ""}">${this.ms.bomb.id === "plasma" ? "PLASMA" : "BOMBS"} ${this.bombsLeft}/${this.ms.bombs}</span>
       <span>DEPTH ${depthM} m</span>
       ${this.onPad() ? `<span class="good">ON PAD · LIFT OFF WHEN READY</span>` : o2 < 0.35 && this.phase === "play" ? `<span class="bad">RETURN TO THE PAD</span>` : ""}`;
   }

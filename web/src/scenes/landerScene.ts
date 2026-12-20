@@ -2,6 +2,7 @@
 import { planetById, type Planet } from "../data/planets";
 import { mineFor } from "../data/mines";
 import { techById, TECH } from "../data/tech";
+import { canResearch } from "../state/research";
 import { $, canvas2d, fmt, fmt1, rng } from "../core/util";
 import { input } from "../core/input";
 import { commit, state } from "../state/gameState";
@@ -130,7 +131,7 @@ export class LanderScene implements Scene {
       const tp = Math.round(p.mission.research * k * pad.mult);
       commit((s) => { s.credits += cr; s.research += tp; s.visits[p.id] = (s.visits[p.id] ?? 0) + 1; });
       for (let i = 0; i < 24; i++) L.parts.push({ x: L.x, y: pad.y, vx: (Math.random() - 0.5) * 50, vy: -Math.random() * 20, g: 30, life: 0.8, c: p.top });
-      const affordable = TECH.filter((t) => !state.tech.includes(t.id) && t.requires.every((r) => state.tech.includes(r)) && state.research >= t.cost);
+      const affordable = TECH.filter(canResearch);
       html = `<span class="label ok">${first ? "Mission complete" : "Routine flight successful"}</span><h2>The Eagle has landed</h2>
         <dl class="kv"><dt>Pad</dt><dd>×${pad.mult}</dd>
         <dt>Credits</dt><dd class="amber">+${fmt(cr)} CR (fuel bonus ${bonus})</dd>

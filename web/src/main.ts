@@ -135,6 +135,11 @@ show("map");
 const startMine = import.meta.env.DEV && location.hash.startsWith("#mine-")
   ? location.hash.slice(6)
   : (import.meta.env.VITE_START_MINE as string | undefined);
+// Test builds: VITE_TEST_KIT=1 gives a fresh career resources to try the upgrades right away.
+if (import.meta.env.VITE_TEST_KIT === "1" && !state.tech.length && !state.credits && !state.research && !Object.keys(state.ore).length) {
+  commit((s) => { s.credits = 600; s.research = 400; s.ore = { ilmenite: 40, helium3: 16 }; s.visits.moon ??= 1; });
+  window.setTimeout(() => toast("Test build: you start with 600 CR, 400 RP and ore for the Mining research."), 400);
+}
 const startedInMine = !!startMine && MineScene.available(startMine);
 if (startedInMine) {
   mine.start(startMine!);

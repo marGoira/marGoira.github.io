@@ -16,6 +16,10 @@ export interface GameState {
   exoName: string;
   /** Lifetime count of each mineral delivered from the mines */
   minerals: Record<string, number>;
+  /** Ore in the warehouse, ready to sell or spend on research */
+  ore: Record<string, number>;
+  /** Shipyard mining gear levels by gear id (data/gear.ts) */
+  gear: Record<string, number>;
 }
 
 const KEY = "kantama-save-v2";
@@ -31,7 +35,7 @@ const uuid = (): string =>
 export function freshState(playerId = uuid()): GameState {
   return {
     version: 2, playerId, updatedAt: new Date().toISOString(),
-    credits: 0, research: 0, hull: 0, tech: [], visits: {}, easy: false, exoName: "", minerals: {},
+    credits: 0, research: 0, hull: 0, tech: [], visits: {}, easy: false, exoName: "", minerals: {}, ore: {}, gear: {},
   };
 }
 
@@ -52,6 +56,8 @@ export function sanitize(raw: unknown, fallbackId?: string): GameState | null {
     easy: !!r.easy,
     exoName: typeof (r.exoName ?? r.named) === "string" ? String(r.exoName ?? r.named).slice(0, 16) : "",
     minerals: r.minerals && typeof r.minerals === "object" ? (r.minerals as Record<string, number>) : {},
+    ore: r.ore && typeof r.ore === "object" ? (r.ore as Record<string, number>) : {},
+    gear: r.gear && typeof r.gear === "object" ? (r.gear as Record<string, number>) : {},
   };
 }
 

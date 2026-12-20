@@ -15,8 +15,8 @@ export type Tile = (typeof T)[keyof typeof T];
 export const COLS = 26;
 export const ROWS = 30;
 
-/** Seconds to drill through with the basic drill. Infinity = too hard for now. */
-export const DRILL_TIME: Record<Tile, number> = {
+/** Seconds to drill through with the basic drill (tier 1). Infinity = too hard. */
+const BASE_DRILL: Record<Tile, number> = {
   [T.FLOOR]: 0,
   [T.DIRT]: 0.22,
   [T.ROCK]: 0.8,
@@ -26,13 +26,21 @@ export const DRILL_TIME: Record<Tile, number> = {
   [T.ORE_RARE]: 0.75,
 };
 
-/** Bombs break everything except basalt and bedrock. */
-export const bombBreaks = (t: Tile) => t === T.DIRT || t === T.ROCK || t === T.ORE_COMMON || t === T.ORE_RARE;
+/** Drill time for a tile with the given drill tier (2 = diamond drill: cuts basalt, 30 % faster). */
+export function drillTime(t: Tile, tier: number): number {
+  if (tier < 2) return BASE_DRILL[t];
+  if (t === T.BASALT) return 1.5;
+  return t === T.DIRT ? BASE_DRILL[t] : BASE_DRILL[t] * 0.7;
+}
+
+/** Bombs break everything except bedrock, and basalt only with a strong enough bomb. */
+export const bombBreaks = (t: Tile, breaksBasalt: boolean) =>
+  t === T.DIRT || t === T.ROCK || t === T.ORE_COMMON || t === T.ORE_RARE || (breaksBasalt && t === T.BASALT);
 export const isOre = (t: Tile) => t === T.ORE_COMMON || t === T.ORE_RARE;
 
 export interface MineMap {
   tiles: Uint8Array;
-  /** Remaining drill time per cell */
+  /** Remaining toughness per cell: 1 = untouched, 0 = drilled through */
   hp: Float32Array;
   pad: { c1: number; c2: number; r: number };
   spawn: { c: number; r: number };
@@ -99,6 +107,6 @@ export function generateMine(seed: number): MineMap {
   for (let r = 5; r <= 6; r++) { set(12, r, T.DIRT); set(13, r, T.DIRT); }
 
   const hp = new Float32Array(COLS * ROWS);
-  for (let i = 0; i < tiles.length; i++) hp[i] = DRILL_TIME[tiles[i] as Tile];
+  for (let i = 0; i < tiles.length; i++) hp[i] = tiles[i] === T.FLOOR ? 0 : 1;
   return { tiles, hp, pad: { c1: 11, c2: 14, r: 3 }, spawn: { c: 12, r: 3 } };
 }

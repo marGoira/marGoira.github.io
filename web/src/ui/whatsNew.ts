@@ -9,7 +9,8 @@ export const VERSION = __APP_VERSION__;
 const SEEN_KEY = "kantama-seen-version";
 const RELEASES_URL = "https://github.com/marGoira/marGoira.github.io/releases";
 
-interface Release { version: string; date: string; items: string[] }
+interface Item { text: string; sub: Item[] }
+interface Release { version: string; date: string; items: Item[] }
 
 /** Parses "## [x.y.z] - date" sections and their "### For players" bullet list. */
 export function parseChangelog(text: string): Release[] {
@@ -26,7 +27,9 @@ export function parseChangelog(text: string): Release[] {
     }
     if (!cur) continue;
     if (line.startsWith("### ")) { inPlayers = /for players/i.test(line); continue; }
-    if (inPlayers && line.startsWith("- ")) cur.items.push(line.slice(2).trim());
+    if (!inPlayers) continue;
+    if (line.startsWith("- ")) cur.items.push({ text: line.slice(2).trim(), sub: [] });
+    else if (/^\s+- /.test(line) && cur.items.length) cur.items[cur.items.length - 1].sub.push({ text: line.trim().slice(2), sub: [] });
   }
   return out;
 }
@@ -50,7 +53,7 @@ function render(): void {
     <section class="news-release">
       <h3>v${r.version}${i === 0 ? ' <span class="label amber">Latest</span>' : ""}</h3>
       ${r.date ? `<p class="hint">${esc(fmtDate(r.date))}</p>` : ""}
-      <ul>${r.items.map((it) => `<li>${inline(it)}</li>`).join("")}</ul>
+      <ul>${r.items.map((it) => `<li>${inline(it.text)}${it.sub.length ? `<ul>${it.sub.map((s) => `<li>${inline(s.text)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>
     </section>`).join("");
   $<HTMLAnchorElement>("newsAll").href = RELEASES_URL;
 }
