@@ -124,6 +124,7 @@
       <div class="screen">
         <canvas id="minec" width="320" height="200"></canvas>
         <div class="hud" id="mineHud"></div>
+        <div class="death" id="mineDeath" hidden></div>
         <div class="result" id="mineResult" hidden></div>
       </div>
       <div class="controls mine">
@@ -145,6 +146,9 @@
     <button class="linkbtn" id="version">What's new</button>
     <button class="btn ghost" id="reset">Start over</button>
   </footer>
+</div>
+<div class="modal" id="brief" role="dialog" aria-modal="true" aria-labelledby="briefTitle" hidden>
+  <div class="panel news" id="briefBody"></div>
 </div>
 <div class="modal" id="news" role="dialog" aria-modal="true" aria-labelledby="newsTitle" hidden>
   <div class="panel news">

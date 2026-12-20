@@ -11,6 +11,9 @@ export interface MiningStats {
   chain: boolean;
   /** Multiplier for blast damage to the suit */
   blastResist: number;
+  /** Multipliers for environmental hazards */
+  radiationResist: number;
+  coldResist: number;
   cargo: number;
   bombs: number;
   oxygenMult: number;
@@ -25,6 +28,8 @@ export function miningStats(): MiningStats {
     bomb: has("k3") ? BOMBS.plasma : BOMBS.charge,
     chain: has("k5"),
     blastResist: has("k4") ? 0.6 : 1,
+    radiationResist: has("k6") ? 0.5 : 1,
+    coldResist: has("k7") ? 0.5 : 1,
     cargo: [8, 12, 16][gearLevel("hold")],
     bombs: [6, 9, 12][gearLevel("rack")],
     oxygenMult: (1 + 0.35 * gearLevel("tank")) * (has("k4") ? 1.2 : 1),

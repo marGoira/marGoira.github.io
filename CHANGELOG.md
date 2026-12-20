@@ -16,6 +16,22 @@ Each version uses this shape:
 - Code and tooling changes (optional)
 ```
 
+## [0.5.0] - 2026-12-20
+
+### For players
+- **Every planet has a mine now**, each with its own two minerals: hematite and water ice on Mars, sodium carbonate and ammoniated clay on Ceres, hydrated salt and sea salt on Europa, water ice and hydrocarbon crystals on Titan, and fictional aurorite and void crystals on Aurora b.
+- **Each mine has its own dangers**, based on real measurements:
+  - **Cold** drains your suit heater away from the lander. Titan, at −179 °C, is the worst. When the heater is empty, the cold damages your suit.
+  - **Radiation** builds up a dose that does not heal. On Europa it is extreme, so dig down fast: rock and ice block it.
+  - **Dust storms** on Mars sweep in and cut your visibility.
+- A **site briefing** before each mine lists the dangers and real facts about the place.
+- **Dying is now a real setback.** A red screen tells you what killed you, the rescue team carries you back to the lander, your hold is lost and you pay a rescue fee. Each rescue on the same visit costs more.
+- New Mining research: **Radiation Shielding** (water ice) and **Suit Heater** (hematite).
+- Some advanced technologies now need ore from other planets: Metallic Hydrogen needs water ice, Quantum Resonator needs hydrocarbon crystals and Antimatter Catalyst needs void crystals.
+
+### Under the hood
+- Planet mines, minerals, hazards and facts are all in `data/mines.ts`.
+
 ## [0.4.0] - 2026-12-20
 
 ### For players
