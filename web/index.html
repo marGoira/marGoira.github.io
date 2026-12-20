@@ -107,6 +107,30 @@
     </div>
   </section>
 
+  <section id="view-mine" class="playview" hidden>
+    <div class="landwrap">
+      <div class="landbar">
+        <span id="mineTitle" class="label">Mine</span>
+        <button class="btn ghost" id="mineLift">Lift off</button>
+      </div>
+      <div class="screen">
+        <canvas id="minec" width="320" height="200"></canvas>
+        <div class="hud" id="mineHud"></div>
+        <div class="result" id="mineResult" hidden></div>
+      </div>
+      <div class="controls mine">
+        <span></span>
+        <button class="ctl" id="mU" aria-label="Up">▲</button>
+        <span></span>
+        <button class="ctl bomb" id="mB">BOMB</button>
+        <button class="ctl" id="mL" aria-label="Left">◀</button>
+        <button class="ctl" id="mD" aria-label="Down">▼</button>
+        <button class="ctl" id="mR" aria-label="Right">▶</button>
+      </div>
+      <p class="hint center">Arrows or WASD walk, and walking into a wall drills it. Space or B drops a bomb. Carry ore to the yellow pad by the lander to unload it, refill oxygen and restock bombs.</p>
+    </div>
+  </section>
+
   <footer>
     <label class="toggle"><input type="checkbox" id="easy"> Easy mode (gentler gravity, stabilizer and autopilot on)</label>
     <span class="hint" id="syncStatus"></span>

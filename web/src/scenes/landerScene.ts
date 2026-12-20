@@ -1,5 +1,6 @@
 /** Landing in side view: gravity, thrust, wind and air drag. */
 import { planetById, type Planet } from "../data/planets";
+import { mineFor } from "../data/mines";
 import { techById, TECH } from "../data/tech";
 import { $, canvas2d, fmt, fmt1, rng } from "../core/util";
 import { input } from "../core/input";
@@ -22,6 +23,8 @@ interface Lander {
 
 export interface LanderCallbacks {
   toMap: () => void;
+  /** Present when the planet has a mine to explore after landing */
+  toMine?: (planetId: string) => void;
 }
 
 export class LanderScene implements Scene {
@@ -139,9 +142,12 @@ export class LanderScene implements Scene {
       for (let i = 0; i < 50; i++) L.parts.push({ x: L.x, y: L.y, vx: (Math.random() - 0.5) * 110, vy: -Math.random() * 90, g: this.gravity(p), life: 1 + Math.random(), c: cols[i % 4] });
       html = `<span class="label warn">Ship destroyed</span><h2>Mission control lost contact</h2><p class="fact">${why.join(" ")}</p><p class="fact">The ship was insured. Try again, slower.</p>`;
     }
+    const mine = L.state === "landed" && this.cb.toMine && mineFor(p.id);
+    if (mine) html += `<p class="fact">Below the pad: <b>${mine.site}</b>. Mine ${mine.common.name.toLowerCase()} and ${mine.rare.name}.</p>`;
     window.setTimeout(() => {
       showResult($("result"), html, [
-        { label: "Land again", onClick: () => this.start(p.id) },
+        ...(mine ? [{ label: "Enter the mine", onClick: () => this.cb.toMine!(p.id) }] : []),
+        { label: "Land again", ghost: !!mine, onClick: () => this.start(p.id) },
         { label: "Back to star map", ghost: true, onClick: () => this.cb.toMap() },
       ]);
     }, L.state === "landed" ? 700 : 1100);

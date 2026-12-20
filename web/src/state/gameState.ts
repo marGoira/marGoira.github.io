@@ -14,6 +14,8 @@ export interface GameState {
   easy: boolean;
   /** The player's own name for the planet Aurora b */
   exoName: string;
+  /** Lifetime count of each mineral delivered from the mines */
+  minerals: Record<string, number>;
 }
 
 const KEY = "kantama-save-v2";
@@ -29,7 +31,7 @@ const uuid = (): string =>
 export function freshState(playerId = uuid()): GameState {
   return {
     version: 2, playerId, updatedAt: new Date().toISOString(),
-    credits: 0, research: 0, hull: 0, tech: [], visits: {}, easy: false, exoName: "",
+    credits: 0, research: 0, hull: 0, tech: [], visits: {}, easy: false, exoName: "", minerals: {},
   };
 }
 
@@ -49,6 +51,7 @@ export function sanitize(raw: unknown, fallbackId?: string): GameState | null {
     visits: r.visits && typeof r.visits === "object" ? (r.visits as Record<string, number>) : {},
     easy: !!r.easy,
     exoName: typeof (r.exoName ?? r.named) === "string" ? String(r.exoName ?? r.named).slice(0, 16) : "",
+    minerals: r.minerals && typeof r.minerals === "object" ? (r.minerals as Record<string, number>) : {},
   };
 }
 
