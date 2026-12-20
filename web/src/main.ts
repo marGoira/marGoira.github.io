@@ -1,6 +1,6 @@
 /**
  * App startup: view switching, the game loop and button wiring.
- * Views: map / tech / yard (menus) and orbit / land (gameplay views).
+ * Views: map / tech / yard (menus) and orbit / land / mine (gameplay views).
  */
 import "./style.css";
 import { $, fmt, fmt1, toast } from "./core/util";
@@ -11,12 +11,14 @@ import { initCloudSave } from "./api/cloudSave";
 import { MapScene } from "./scenes/mapScene";
 import { OrbitScene } from "./scenes/orbitScene";
 import { LanderScene } from "./scenes/landerScene";
+import { MineScene } from "./scenes/mineScene";
 import type { Scene } from "./scenes/scene";
 import { renderTechTree } from "./ui/techTree";
 import { renderYard } from "./ui/yard";
 
-type View = "map" | "tech" | "yard" | "orbit" | "land";
-const VIEWS: View[] = ["map", "tech", "yard", "orbit", "land"];
+type View = "map" | "tech" | "yard" | "orbit" | "land" | "mine";
+const VIEWS: View[] = ["map", "tech", "yard", "orbit", "land", "mine"];
+const PLAY_VIEWS: View[] = ["orbit", "land", "mine"];
 let view: View = "map";
 
 const map = new MapScene({
@@ -27,9 +29,14 @@ const orbit = new OrbitScene({
   toMap: () => show("map"),
   toLander: (id) => { lander.start(id); show("land"); },
 });
-const lander = new LanderScene({ toMap: () => show("map") });
+const lander = new LanderScene({
+  toMap: () => show("map"),
+  toMine: (id) => { mine.start(id); show("mine"); },
+});
+const mine = new MineScene({ toMap: () => show("map") });
 
-const active = (): Scene | null => (view === "map" ? map : view === "orbit" ? orbit : view === "land" ? lander : null);
+const SCENES: Partial<Record<View, Scene>> = { map, orbit, land: lander, mine };
+const active = (): Scene | null => SCENES[view] ?? null;
 
 function refreshHeader(): void {
   $("cr").textContent = fmt(state.credits);
@@ -40,7 +47,7 @@ function refreshHeader(): void {
 function show(v: View): void {
   view = v;
   for (const id of VIEWS) $("view-" + id).hidden = id !== v;
-  const playing = v === "orbit" || v === "land";
+  const playing = PLAY_VIEWS.includes(v);
   $("tabs").hidden = playing;
   setKeyboardEnabled(playing);
   document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === v)));
@@ -59,11 +66,14 @@ bindHold($("oPro"), "pro"); bindHold($("oRetro"), "retro");
 bindTap($("oWarp"), () => orbit.cycleWarp());
 bindTap($("oZoomIn"), () => orbit.zoom(1));
 bindTap($("oZoomOut"), () => orbit.zoom(-1));
-for (const id of ["landc", "orbitc", "mapc"]) suppressTouchMenus($(id));
+bindHold($("mU"), "up"); bindHold($("mD"), "down"); bindHold($("mL"), "left"); bindHold($("mR"), "right");
+bindHold($("mB"), "bomb");
+for (const id of ["landc", "orbitc", "mapc", "minec"]) suppressTouchMenus($(id));
 $("orbitc").addEventListener("wheel", (e) => { e.preventDefault(); orbit.zoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
 
 $("abort").onclick = () => show("map");
 $("orbitAbort").onclick = () => show("map");
+$("mineLift").onclick = () => mine.liftOff();
 
 onKey((code) => {
   if (code === "Escape") show("map");
@@ -76,7 +86,7 @@ onKey((code) => {
 
 // iOS: prevent text selection in gameplay views
 document.addEventListener("selectionchange", () => {
-  if (view === "orbit" || view === "land") window.getSelection()?.removeAllRanges();
+  if (PLAY_VIEWS.includes(view)) window.getSelection()?.removeAllRanges();
 });
 
 const easy = $<HTMLInputElement>("easy");
@@ -118,5 +128,15 @@ function loop(now: number): void {
 
 easy.checked = state.easy;
 show("map");
+// Start straight in a mine:
+// - dev server: open http://localhost:5173/#mine-moon
+// - test builds: VITE_START_MINE=moon npm run build
+const startMine = import.meta.env.DEV && location.hash.startsWith("#mine-")
+  ? location.hash.slice(6)
+  : (import.meta.env.VITE_START_MINE as string | undefined);
+if (startMine && MineScene.available(startMine)) {
+  mine.start(startMine);
+  show("mine");
+}
 requestAnimationFrame(loop);
 void initCloudSave((msg) => ($("syncStatus").textContent = msg)).then(() => { easy.checked = state.easy; if (view === "map") map.render(); });

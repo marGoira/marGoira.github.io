@@ -45,11 +45,15 @@ The game saves progress to the browser's localStorage. No backend is needed.
 1. **Star map**: pick a destination.
 2. **Transfer flight** (`orbitScene.ts`): a top-down solar system. The ship has a delta-v budget = range × the system's multiplier. Burn prograde and hit the target's capture circle slowly enough. Planetary gravity really applies, so gravity assists work. The clock only starts at your first burn.
 3. **Landing** (`landerScene.ts`): side view with the destination's own gravity, wind and atmosphere. The pad multiplier (×1–×3) sets the reward.
-4. **Research and shipyard**: spend RP on technology and credits on hulls.
+4. **Mine** (`mineScene.ts`, prototype, Moon only): after landing, explore the mine under the pad in 3/4 view. Walking into a wall drills it. Bombs clear a diamond-shaped area, are limited to six per visit, and hurt the miner badly up close (80 % at the bomb, 20 % less per cell away). Ore goes into an 8-slot hold. Carry it to the yellow pad to unload and refill oxygen. Bomb types live in `data/bombs.ts`. Basalt is too hard for the basic drill, so the richest helium-3 pockets are sealed for now. Dev shortcut: `npm run dev` and open `http://localhost:5173/#mine-moon`.
+5. **Research and shipyard**: spend RP on technology and credits on hulls.
 
 Once you have visited a destination, the autopilot skips straight to the landing.
 
 ### Adding content
+
+**A mine for another planet:** add an entry to `data/mines.ts` (palette, two minerals, oxygen). The map generator is in `scenes/mine/mineMap.ts` and the tile drawing in `scenes/mine/mineRender.ts`.
+
 
 **New technology:** add a row to `data/tech.ts` and its effect to the `stats()` function in `state/stats.ts`.
 

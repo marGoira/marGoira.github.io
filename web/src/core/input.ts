@@ -2,15 +2,31 @@
  * Input: keyboard and touch buttons feed the same state.
  * Buttons suppress the iOS Safari long-press menu and text selection.
  */
-export type Action = "left" | "right" | "thrust" | "pro" | "retro";
+export type Action = "left" | "right" | "thrust" | "pro" | "retro" | "up" | "down" | "bomb";
 
-export const input: Record<Action, boolean> = { left: false, right: false, thrust: false, pro: false, retro: false };
+export const input: Record<Action, boolean> = {
+  left: false, right: false, thrust: false, pro: false, retro: false, up: false, down: false, bomb: false,
+};
 
-const KEYMAP: Record<string, Action> = {
-  ArrowLeft: "left", KeyA: "left",
-  ArrowRight: "right", KeyD: "right",
-  ArrowUp: "thrust", KeyW: "thrust", Space: "thrust",
-  KeyQ: "pro", KeyE: "retro",
+/**
+ * Presses latched until a scene consumes them, so a tap shorter than one frame is not lost.
+ * Use for one-shot actions (bomb); hold actions read `input` directly.
+ */
+const pressed: Partial<Record<Action, boolean>> = {};
+export function consumePress(a: Action): boolean {
+  const v = !!pressed[a];
+  pressed[a] = false;
+  return v;
+}
+
+/** One key can drive several actions: each scene reads only the ones it uses. */
+const KEYMAP: Record<string, Action[]> = {
+  ArrowLeft: ["left"], KeyA: ["left"],
+  ArrowRight: ["right"], KeyD: ["right"],
+  ArrowUp: ["thrust", "up"], KeyW: ["thrust", "up"],
+  ArrowDown: ["down"], KeyS: ["down"],
+  Space: ["thrust", "bomb"], KeyB: ["bomb"],
+  KeyQ: ["pro"], KeyE: ["retro"],
 };
 
 let enabled = false;
@@ -21,7 +37,7 @@ export function setKeyboardEnabled(on: boolean): void {
 }
 
 export function resetInput(): void {
-  (Object.keys(input) as Action[]).forEach((k) => (input[k] = false));
+  (Object.keys(input) as Action[]).forEach((k) => { input[k] = false; pressed[k] = false; });
   document.querySelectorAll(".ctl.on").forEach((b) => b.classList.remove("on"));
 }
 
@@ -33,13 +49,15 @@ export function onKey(fn: (code: string) => void): void {
 
 addEventListener("keydown", (e) => {
   if (!enabled) return;
-  const a = KEYMAP[e.code];
-  if (a) { input[a] = true; e.preventDefault(); }
+  const acts = KEYMAP[e.code];
+  if (acts) {
+    acts.forEach((a) => { input[a] = true; if (!e.repeat) pressed[a] = true; });
+    e.preventDefault();
+  }
   if (!e.repeat) keyHandlers.forEach((h) => h(e.code));
 });
 addEventListener("keyup", (e) => {
-  const a = KEYMAP[e.code];
-  if (a) input[a] = false;
+  KEYMAP[e.code]?.forEach((a) => (input[a] = false));
 });
 
 /** Hold-down button (engine, turning). */
@@ -47,6 +65,7 @@ export function bindHold(el: HTMLElement, action: Action): void {
   const on = (e: PointerEvent) => {
     e.preventDefault();
     input[action] = true;
+    pressed[action] = true;
     el.classList.add("on");
     try { el.setPointerCapture(e.pointerId); } catch { /* old browsers */ }
   };

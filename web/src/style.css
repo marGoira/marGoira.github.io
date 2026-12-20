@@ -102,6 +102,8 @@ input[type=text] { font: inherit; background: var(--void); color: var(--ink); bo
 .result .panel { max-width: 380px; width: 100%; }
 .controls { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 8px; }
 .controls.five { grid-template-columns: repeat(2, 1.2fr) 1.4fr repeat(2, .8fr); }
+.controls.mine { grid-template-columns: repeat(3, 1fr) 1.3fr; }
+.controls.mine .bomb { grid-column: 4; grid-row: 1 / span 2; color: var(--amber); }
 .ctl { font-family: var(--display); font-size: 14px; padding: 18px 6px; background: var(--panel2); border: 2px solid var(--line); touch-action: none; }
 .ctl.small { font-size: 9px; padding: 12px 4px; }
 .ctl.on { background: var(--amber); color: var(--void); border-color: var(--amber); }
