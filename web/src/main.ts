@@ -128,9 +128,14 @@ function loop(now: number): void {
 
 easy.checked = state.easy;
 show("map");
-// Dev shortcut (npm run dev only): open http://localhost:5173/#mine-moon to jump straight into a mine.
-if (import.meta.env.DEV && location.hash.startsWith("#mine-")) {
-  mine.start(location.hash.slice(6));
+// Start straight in a mine:
+// - dev server: open http://localhost:5173/#mine-moon
+// - test builds: VITE_START_MINE=moon npm run build
+const startMine = import.meta.env.DEV && location.hash.startsWith("#mine-")
+  ? location.hash.slice(6)
+  : (import.meta.env.VITE_START_MINE as string | undefined);
+if (startMine && MineScene.available(startMine)) {
+  mine.start(startMine);
   show("mine");
 }
 requestAnimationFrame(loop);
