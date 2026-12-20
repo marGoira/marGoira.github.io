@@ -1,10 +1,11 @@
 /**
  * The mine under a landing site, seen in 3/4 view.
  * Walk and drill through the grid, drop bombs, carry ore back to the pad next to the lander.
- * The pad unloads the cargo hold, refills oxygen and restocks bombs. Lifting off sells what was unloaded.
+ * The pad unloads the cargo hold and refills oxygen. Bombs are limited per visit. Lifting off sells what was unloaded.
  */
 import { planetById, type Planet } from "../data/planets";
 import { mineFor, type MineDef, type Mineral } from "../data/mines";
+import { BOMBS, BOMBS_PER_VISIT, blastDamage, type BombType } from "../data/bombs";
 import { $, canvas2d, clamp, fmt, toast } from "../core/util";
 import { consumePress, input } from "../core/input";
 import { commit, state } from "../state/gameState";
@@ -20,12 +21,8 @@ const Z = 2;
 const VW = W / Z, VH = H / Z;
 const WALK_SPEED = 4.5; // cells per second
 const CARGO_MAX = 8;
-const BOMBS_MAX = 5;
-const FUSE = 2.2;
-const BLAST = 2; // manhattan radius in cells
-const BLAST_DAMAGE = 34;
 
-interface Bomb { c: number; r: number; fuse: number }
+interface Bomb { c: number; r: number; fuse: number; type: BombType }
 interface Pickup { c: number; r: number; m: Mineral }
 interface Flash { c: number; r: number; life: number }
 /** Debris flies in 3D: z is height above the floor, pulled down by the planet's gravity. */
@@ -50,7 +47,7 @@ export class MineScene implements Scene {
 
   private o2 = 0; private o2Max = 0;
   private health = 100;
-  private bombsLeft = BOMBS_MAX;
+  private bombsLeft = BOMBS_PER_VISIT;
   private cargo: Mineral[] = [];
   private unloaded: Record<string, number> = {};
   private seenThisRun = new Set<string>();
@@ -81,7 +78,7 @@ export class MineScene implements Scene {
     this.o2Max = def.oxygen * (state.easy ? 1.6 : 1);
     this.o2 = this.o2Max;
     this.health = 100;
-    this.bombsLeft = BOMBS_MAX;
+    this.bombsLeft = BOMBS_PER_VISIT;
     this.cargo = [];
     this.unloaded = {};
     this.seenThisRun.clear();
@@ -167,9 +164,11 @@ export class MineScene implements Scene {
     if (consumePress("bomb")) {
       const { c, r } = this.cell();
       if (this.bombsLeft > 0 && !this.bombAt(c, r) && !this.onPadCell(c, r)) {
-        this.bombs.push({ c, r, fuse: FUSE });
+        const type = BOMBS.charge;
+        this.bombs.push({ c, r, fuse: type.fuse, type });
         this.bombsLeft--;
-      } else if (this.bombsLeft === 0) toast("Out of bombs. The pad restocks them.");
+        if (this.bombsLeft === 0) toast("That was your last bomb for this visit.");
+      } else if (this.bombsLeft === 0) toast("Out of bombs. Only the drill is left.");
     }
     for (const b of this.bombs) b.fuse -= dt;
     const due = this.bombs.filter((b) => b.fuse <= 0);
@@ -185,10 +184,11 @@ export class MineScene implements Scene {
     this.bombs = this.bombs.filter((x) => x !== b);
     this.shake = 0.35;
     const me = this.cell();
-    let hitMe = false;
-    for (let dr = -BLAST; dr <= BLAST; dr++) {
-      for (let dc = -BLAST; dc <= BLAST; dc++) {
-        if (Math.abs(dc) + Math.abs(dr) > BLAST) continue;
+    const reach = b.type.radius;
+    let hitDist = -1;
+    for (let dr = -reach; dr <= reach; dr++) {
+      for (let dc = -reach; dc <= reach; dc++) {
+        if (Math.abs(dc) + Math.abs(dr) > reach) continue;
         const c = b.c + dc, r = b.r + dr;
         if (!inside(c, r)) continue;
         const t = this.tile(c, r);
@@ -196,12 +196,13 @@ export class MineScene implements Scene {
         if (bombBreaks(t)) this.breakCell(c, r, false);
         const other = this.bombAt(c, r);
         if (other && other.fuse > 0.08) other.fuse = 0.08; // chain reaction
-        if (me.c === c && me.r === r) hitMe = true;
+        if (me.c === c && me.r === r) hitDist = Math.abs(dc) + Math.abs(dr);
       }
     }
-    if (hitMe) {
-      this.health -= BLAST_DAMAGE;
-      toast(this.health > 0 ? `Suit damaged: ${Math.max(0, Math.round(this.health))} % left.` : "Suit breached!");
+    if (hitDist >= 0) {
+      this.health -= blastDamage(b.type, hitDist);
+      this.shake = 0.6;
+      toast(this.health > 0 ? `Caught in the blast! Suit at ${Math.max(0, Math.round(this.health))} %.` : "Suit breached!");
     }
   }
 
@@ -243,7 +244,6 @@ export class MineScene implements Scene {
   private atPad(dt: number): void {
     this.o2 = Math.min(this.o2Max, this.o2 + this.o2Max * dt * 0.8);
     this.health = Math.min(100, this.health + 40 * dt);
-    if (this.bombsLeft < BOMBS_MAX) this.bombsLeft = BOMBS_MAX;
     if (!this.cargo.length) return;
     const value = this.cargoValue();
     for (const m of this.cargo) this.unloaded[m.id] = (this.unloaded[m.id] ?? 0) + 1;
@@ -416,7 +416,7 @@ export class MineScene implements Scene {
       <span>O₂${bar(o2, o2 < 0.25)}</span>
       <span class="${this.health < 40 ? "bad" : ""}">SUIT ${Math.max(0, Math.round(this.health))} %</span>
       <span class="${this.cargo.length >= CARGO_MAX ? "bad" : ""}">HOLD ${this.cargo.length}/${CARGO_MAX} · ${fmt(this.cargoValue())} CR</span>
-      <span>BOMBS ${this.bombsLeft}</span>
+      <span class="${this.bombsLeft === 0 ? "bad" : ""}">BOMBS ${this.bombsLeft}/${BOMBS_PER_VISIT}</span>
       <span>DEPTH ${depthM} m</span>
       ${this.onPad() ? `<span class="good">ON PAD · LIFT OFF WHEN READY</span>` : o2 < 0.35 && this.phase === "play" ? `<span class="bad">RETURN TO THE PAD</span>` : ""}`;
   }
