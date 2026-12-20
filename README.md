@@ -63,6 +63,18 @@ Once you have visited a destination, the autopilot skips straight to the landing
 
 Test the physics without a browser: `npm run sim` flies ideal transfer orbits to every destination and reports whether they reach the capture circle.
 
+## Versions and release notes
+
+Each release has a version (`web/package.json`), a section in `CHANGELOG.md`, a git tag (`v0.3.0`) and a GitHub Release. In the game, the version number at the bottom of the page opens **What's new**, which lists the *For players* notes. Players who have played before see it once by themselves after an update.
+
+To release a change:
+
+1. Raise `version` in `web/package.json` (0.3.0 → 0.3.1 for fixes, 0.4.0 for new features).
+2. Add a matching `## [x.y.z] - YYYY-MM-DD` section on top of `CHANGELOG.md` with a *For players* list.
+3. Merge to `main`. The Pages workflow checks that the two match and deploys the game; the Release workflow tags the commit and creates the GitHub Release.
+
+`npm run changelog:check` runs the same check locally.
+
 ## GitHub Pages
 
 The game works on GitHub Pages as is, because it is just static files and saves go to the browser. The build uses relative paths, so the same build works both at `xxx.github.io` and in a subfolder such as `xxx.github.io/kantama/`.
