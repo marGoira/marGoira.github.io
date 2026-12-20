@@ -4,12 +4,17 @@
  * The pad unloads the cargo hold and refills oxygen. Bombs are limited per visit.
  * Lifting off sends the unloaded ore to the warehouse, where it is sold or spent on research.
  * Drill, bombs, lamp, suit and capacities come from state/mining.ts.
+ *
+ * Each planet adds hazards (data/mines.ts): cold drains the suit heater, radiation builds up a dose
+ * that falls off with depth, and Mars has dust storms. Running out of oxygen, suit or heat, or taking
+ * a lethal dose, ends in a red failure screen: the rescue team carries you back to the lander,
+ * the hold is lost and a rescue fee is charged.
  */
 import { planetById, type Planet } from "../data/planets";
 import { mineFor, type MineDef, type Mineral } from "../data/mines";
 import { blastDamage, type BombType } from "../data/bombs";
 import { miningStats, type MiningStats } from "../state/mining";
-import { $, canvas2d, clamp, fmt, toast } from "../core/util";
+import { $, canvas2d, clamp, esc, fmt, toast } from "../core/util";
 import { consumePress, input } from "../core/input";
 import { commit, state } from "../state/gameState";
 import { planetName } from "../state/stats";
@@ -62,7 +67,16 @@ export class MineScene implements Scene {
   private hardHintAt = -9;
   private shake = 0;
   private t = 0;
-  private phase: "play" | "done" = "play";
+  private phase: "brief" | "play" | "dead" | "done" = "brief";
+
+  /** Suit heater reserve, % */
+  private heat = 100;
+  /** Accumulated radiation dose, % of lethal */
+  private dose = 0;
+  private deaths = 0;
+  private deadT = 0;
+  private death = { title: "", cause: "", losses: "" };
+  private hazardMult = 1;
 
   constructor(private cb: MineCallbacks) {}
 
@@ -82,16 +96,46 @@ export class MineScene implements Scene {
     this.o2Max = def.oxygen * this.ms.oxygenMult * (state.easy ? 1.6 : 1);
     this.o2 = this.o2Max;
     this.health = 100;
+    this.heat = 100;
+    this.dose = 0;
+    this.deaths = 0;
+    this.hazardMult = state.easy ? 0.6 : 1;
     this.bombsLeft = this.ms.bombs;
     this.cargo = [];
     this.unloaded = {};
     this.seenThisRun.clear();
     this.bombs = []; this.pickups = []; this.flashes = []; this.debris = [];
     consumePress("bomb"); // ignore a press left over from the previous screen
-    this.phase = "play";
+    this.phase = "brief";
     this.t = 0;
+    $("mineDeath").hidden = true;
     $("mineTitle").textContent = `Mine · ${def.site}, ${planetName(this.planet)}`;
+    this.showBriefing();
+  }
+
+  /** Site briefing with the hazards and real facts. The mine waits until the player starts. */
+  private showBriefing(): void {
+    const d = this.def, env = d.env;
+    const hazards = [
+      env.cold > 0 ? `<li><b>Cold</b>: about ${String(env.tempC).replace("-", "−")} °C. Your heater drains ${env.cold >= 1.5 ? "fast" : env.cold >= 0.9 ? "steadily" : "slowly"} away from the lander. When it is empty, the cold eats into your suit.</li>` : "",
+      env.radiation > 0 ? `<li><b>Radiation</b>: ${env.radiation >= 1.5 ? "extreme" : env.radiation >= 0.6 ? "strong" : "moderate"} at the surface. The dose builds up and does not heal on the pad, but ${env.shieldDepth * 4} m of ground blocks it.</li>` : "",
+      env.dustStorms ? `<li><b>Dust storms</b> roll in now and then and cut your visibility.</li>` : "",
+      `<li><b>Oxygen</b> refills only on the yellow pad.</li>`,
+    ].join("");
+    const facts = d.facts.map((f) => `<li>${f.fictional ? '<span class="label">Fictional</span> ' : ""}${esc(f.text)}</li>`).join("");
     $("mineResult").hidden = true;
+    const box = $("briefBody");
+    box.innerHTML =
+      `<span class="label">Site briefing</span><h2 id="briefTitle">${esc(d.site)}, ${esc(planetName(this.planet))}</h2>
+       <p class="fact">Ore: <b style="color:${d.common.color}">${d.common.name}</b> and deeper down <b style="color:${d.rare.color}">${d.rare.name}</b>. ${d.hardName} needs the Diamond Drill.</p>
+       <ul class="brief">${hazards}</ul>
+       <ul class="brief facts">${facts}</ul>
+       <p class="fact">If you die, the rescue team carries you back to the lander for ${fmt(d.rescueFee)} CR, and everything in your hold is lost.</p>
+       <div class="btnrow"><button class="btn" id="briefGo">Start digging</button></div>`;
+    $("brief").hidden = false;
+    box.scrollTop = 0;
+    $("briefGo").focus({ preventScroll: true });
+    $("briefGo").onclick = () => { $("brief").hidden = true; this.phase = "play"; consumePress("bomb"); };
   }
 
   /* ---------- helpers ---------- */
@@ -111,17 +155,96 @@ export class MineScene implements Scene {
   update(dt: number): void {
     this.t += dt;
     this.updateEffects(dt);
+    if (this.phase === "dead") {
+      this.deadT -= dt;
+      if (this.deadT <= 0) this.respawn();
+      return;
+    }
     if (this.phase !== "play") return;
 
     if (this.onPad()) this.atPad(dt);
-    else this.o2 -= dt;
+    else { this.o2 -= dt; this.updateHazards(dt); }
 
     this.updateMovement(dt);
     this.updateBombs(dt);
     this.collectPickups();
 
-    if (this.o2 <= 0) this.end("oxygen");
-    else if (this.health <= 0) this.end("suit");
+    if (this.health <= 0) this.die(this.heat <= 0 ? "cold" : "suit");
+    else if (this.o2 <= 0) this.die("oxygen");
+    else if (this.dose >= 100) this.die("radiation");
+  }
+
+  /** Depth in cells below the pad row. */
+  private depthCells() { return Math.max(0, this.py - this.map.pad.r); }
+
+  /** Radiation dose rate right now, % per second. */
+  private doseRate(): number {
+    const env = this.def.env;
+    if (!env.radiation) return 0;
+    const shield = Math.max(0, 1 - this.depthCells() / env.shieldDepth);
+    return env.radiation * shield * this.ms.radiationResist * this.hazardMult;
+  }
+
+  /** 0..1, how strong the dust storm is (Mars). Storms build up for 4 s, last ~10 s, every 40 s. */
+  private storm(): number {
+    if (!this.def.env.dustStorms) return 0;
+    const phase = (this.t % 40) / 40;
+    if (phase < 0.6) return 0;
+    return Math.sin(((phase - 0.6) / 0.4) * Math.PI);
+  }
+
+  private updateHazards(dt: number): void {
+    const env = this.def.env;
+    this.heat = Math.max(0, this.heat - env.cold * this.ms.coldResist * this.hazardMult * dt);
+    if (this.heat <= 0) {
+      this.health -= 6 * dt;
+      if (this.t - this.hardHintAt > 4) { this.hardHintAt = this.t; toast("Your heater is empty. The cold is damaging your suit: get back to the lander!"); }
+    }
+    this.dose = Math.min(100, this.dose + this.doseRate() * dt);
+  }
+
+  private die(kind: "suit" | "oxygen" | "radiation" | "cold"): void {
+    this.phase = "dead";
+    this.deadT = 3.2;
+    this.drilling = false;
+    this.moving = false;
+    this.deaths++;
+    const lost = this.cargo.length;
+    this.cargo = [];
+    const fee = Math.min(state.credits, this.def.rescueFee * this.deaths);
+    commit((s) => { s.credits -= fee; });
+    const causes = {
+      suit: ["SUIT BREACHED", "Your suit failed and you lost consciousness."],
+      oxygen: ["OUT OF OXYGEN", "Your oxygen ran out before you made it back."],
+      radiation: ["RADIATION POISONING", "You took a lethal dose of radiation."],
+      cold: ["FROZEN", `Your heater ran dry at ${this.def.env.tempC} °C.`],
+    } as const;
+    const [title, cause] = causes[kind];
+    this.death = {
+      title,
+      cause,
+      losses: [lost ? `${lost} ore lost` : "", fee ? `rescue fee −${fmt(fee)} CR` : ""].filter(Boolean).join(" · ") || "Nothing lost this time",
+    };
+    const box = $("mineDeath");
+    box.innerHTML = `<b>${kind === "oxygen" ? "MISSION FAILED" : "YOU DIED"}</b><span>${title}</span><p>${cause}</p>
+      <p class="loss">${this.death.losses}</p><p>The rescue team is carrying you back to the lander…</p>`;
+    window.setTimeout(() => { if (this.phase === "dead") box.hidden = false; }, 400);
+    this.shake = 0.8;
+    for (let k = 0; k < 14; k++) this.addDebris(Math.round(this.px), Math.round(this.py), "#ff6b4a", 50);
+  }
+
+  /** Back at the lander after a rescue: hold empty, suit and oxygen restored, bombs and dose kept. */
+  private respawn(): void {
+    this.px = this.tc = this.map.spawn.c;
+    this.py = this.tr = this.map.spawn.r;
+    this.facing = { dx: 0, dy: 1 };
+    this.health = 100;
+    this.o2 = this.o2Max;
+    this.heat = 100;
+    this.dose = Math.min(this.dose, 60);
+    this.phase = "play";
+    $("mineDeath").hidden = true;
+    toast(`Back at the lander. ${this.death.losses}.`);
   }
 
   private updateMovement(dt: number): void {
@@ -153,7 +276,7 @@ export class MineScene implements Scene {
       this.drilling = false;
       if (this.t - this.hardHintAt > 3) {
         this.hardHintAt = this.t;
-        toast(t === T.BASALT ? "Basalt is too hard for this drill. Research the Diamond Drill in the Mining branch." : "Bedrock. Nothing gets through this.");
+        toast(t === T.BASALT ? `${this.def.hardName} is too hard for this drill. Research the Diamond Drill in the Mining branch.` : "Bedrock. Nothing gets through this.");
       }
       return;
     }
@@ -281,6 +404,7 @@ export class MineScene implements Scene {
 
   private atPad(dt: number): void {
     this.o2 = Math.min(this.o2Max, this.o2 + this.o2Max * dt * 0.8);
+    this.heat = Math.min(100, this.heat + 60 * dt);
     this.health = Math.min(100, this.health + 40 * dt);
     if (!this.cargo.length) return;
     const value = this.cargoValue();
@@ -292,11 +416,11 @@ export class MineScene implements Scene {
   /** Lift-off button. Cargo still in the hold is unloaded only if you are on the pad. */
   liftOff(): void {
     if (this.phase !== "play") return;
-    this.end("liftoff");
+    this.end();
   }
 
-  private end(kind: "liftoff" | "oxygen" | "suit"): void {
-    if (kind === "liftoff" && this.onPad()) this.atPad(0);
+  private end(): void {
+    if (this.onPad()) this.atPad(0);
     this.phase = "done";
     const lost = this.cargo.length;
     this.cargo = [];
@@ -316,19 +440,16 @@ export class MineScene implements Scene {
         s.ore[m.id] = (s.ore[m.id] ?? 0) + n;
       }
     });
-    const head = kind === "liftoff"
-      ? `<span class="label ok">Lift-off</span><h2>Ore delivered</h2>`
-      : kind === "oxygen"
-        ? `<span class="label warn">Oxygen ran out</span><h2>Emergency recall</h2>`
-        : `<span class="label warn">Suit breached</span><h2>Emergency recall</h2>`;
-    const lostTxt = lost ? `<p class="fact warn">${lost} ore still in the hold was lost. Unload on the pad before it is too late.</p>` : "";
+    const head = `<span class="label ok">Lift-off</span><h2>Ore delivered</h2>`;
+    const lostTxt = (lost ? `<p class="fact warn">${lost} ore still in the hold was left behind. Unload on the pad before lift-off.</p>` : "")
+      + (this.deaths ? `<p class="fact warn">Rescues this visit: ${this.deaths}.</p>` : "");
     window.setTimeout(() => showResult($("mineResult"),
       `${head}<dl class="kv">${rows}<dt>Worth</dt><dd class="amber">${fmt(value)} CR</dd>${rp ? `<dt>Research</dt><dd class="cyan">+${fmt(rp)} RP</dd>` : ""}</dl>
        <p class="fact">Sell ore in the shipyard, or keep it: Mining research needs it.</p>${lostTxt}`,
       [
         { label: "Mine again", onClick: () => this.start(this.planet.id) },
         { label: "Back to star map", ghost: true, onClick: () => this.cb.toMap() },
-      ]), kind === "liftoff" ? 100 : 600);
+      ]), 100);
   }
 
   /* ---------- effects ---------- */
@@ -402,8 +523,7 @@ export class MineScene implements Scene {
       if (r === this.map.pad.r - 1) this.drawLander(camX, camY);
       for (const p of this.pickups) if (p.r === r) drawPickup(x, p.c * TW + 8 - camX, r * TD + 4 - camY, p.m, this.t);
       for (const b of this.bombs) if (b.r === r) drawBomb(x, b.c * TW + 8 - camX, r * TD + 4 - camY, b.fuse, this.t);
-      const recalled = this.phase === "done" && (this.health <= 0 || this.o2 <= 0);
-      if (me.r === r && !recalled) {
+      if (me.r === r && this.phase !== "dead") {
         drawAstronaut(x, this.px * TW + 8 - camX, this.py * TD + 4 - camY, this.facing, this.walkT, this.drilling, this.t);
       }
     }
@@ -425,18 +545,40 @@ export class MineScene implements Scene {
     // darkness: the helmet lamp matters more the deeper you go
     const depth = Math.max(0, this.py - 4);
     const lamp = this.ms.lamp;
-    const dark = Math.min(lamp.maxDark, depth * 0.06);
+    const storm = this.storm();
+    const dark = Math.min(Math.max(lamp.maxDark, storm * 0.85), depth * 0.06 + storm * 0.7);
     if (dark > 0.02) {
       const lx = this.px * TW + 8 - camX, ly = this.py * TD + 4 - camY;
-      const g = x.createRadialGradient(lx, ly, lamp.inner, lx, ly, lamp.outer);
+      const g = x.createRadialGradient(lx, ly, lamp.inner * (1 - storm * 0.5), lx, ly, lamp.outer * (1 - storm * 0.45));
       g.addColorStop(0, "rgba(0,0,0,0)");
       g.addColorStop(1, `rgba(0,0,0,${dark})`);
       x.fillStyle = g;
       x.fillRect(0, 0, VW, VH);
     }
+    if (storm > 0.01) {
+      // blowing dust: a rust haze and streaks
+      x.fillStyle = `rgba(150,70,35,${storm * 0.55})`;
+      x.fillRect(0, 0, VW, VH);
+      x.fillStyle = `rgba(230,150,95,${storm * 0.7})`;
+      for (let i = 0; i < 70; i++) {
+        const sx = ((i * 53 + this.t * 140) % (VW + 20)) - 10, sy = (i * 37) % VH;
+        x.fillRect(sx | 0, sy, 4, 1);
+      }
+    }
     x.setTransform(1, 0, 0, 1, 0, 0);
 
+    if (this.phase === "dead") this.drawDeath();
     this.drawHud();
+  }
+
+  /** Red failure screen while the rescue team is on its way. */
+  private drawDeath(): void {
+    const x = this.ctx;
+    const k = Math.min(1, (3.2 - this.deadT) / 0.4);
+    x.fillStyle = `rgba(150,0,10,${0.7 * k})`;
+    x.fillRect(0, 0, W, H);
+    x.fillStyle = `rgba(0,0,0,${0.35 * k})`;
+    for (let y = 0; y < H; y += 2) x.fillRect(0, y, W, 1);
   }
 
   private drawLander(camX: number, camY: number): void {
@@ -449,15 +591,19 @@ export class MineScene implements Scene {
   }
 
   private drawHud(): void {
+    if (this.phase === "dead") { $("mineHud").innerHTML = ""; return; }
     const o2 = this.o2 / this.o2Max;
     const bar = (f: number, low: boolean) => `<span class="fuelbar"><i style="width:${Math.max(0, f * 58)}px;${low ? "background:var(--bad)" : ""}"></i></span>`;
     const depthM = Math.max(0, Math.round((this.py - this.map.pad.r) * 4));
     $("mineHud").innerHTML = `
       <span>O₂${bar(o2, o2 < 0.25)}</span>
       <span class="${this.health < 40 ? "bad" : ""}">SUIT ${Math.max(0, Math.round(this.health))} %</span>
+      ${this.def.env.cold > 0 ? `<span class="${this.heat < 25 ? "bad" : ""}">HEAT${bar(this.heat / 100, this.heat < 25)}</span>` : ""}
+      ${this.def.env.radiation > 0 ? `<span class="${this.dose > 60 ? "bad" : ""}">RAD ${Math.round(this.dose)} %${this.doseRate() > 0.05 && !this.onPad() ? " ▲" : ""}</span>` : ""}
       <span class="${this.cargo.length >= this.ms.cargo ? "bad" : ""}">HOLD ${this.cargo.length}/${this.ms.cargo} · ${fmt(this.cargoValue())} CR</span>
       <span class="${this.bombsLeft === 0 ? "bad" : ""}">${this.ms.bomb.id === "plasma" ? "PLASMA" : "BOMBS"} ${this.bombsLeft}/${this.ms.bombs}</span>
       <span>DEPTH ${depthM} m</span>
-      ${this.onPad() ? `<span class="good">ON PAD · LIFT OFF WHEN READY</span>` : o2 < 0.35 && this.phase === "play" ? `<span class="bad">RETURN TO THE PAD</span>` : ""}`;
+      ${this.storm() > 0.3 ? `<span class="bad">DUST STORM</span>` : ""}
+      ${this.onPad() ? `<span class="good">ON PAD · LIFT OFF WHEN READY</span>` : (o2 < 0.35 || this.heat < 25) && this.phase === "play" ? `<span class="bad">RETURN TO THE PAD</span>` : this.doseRate() > 1 ? `<span class="bad">DIG DOWN: RADIATION</span>` : ""}`;
   }
 }

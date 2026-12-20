@@ -16,6 +16,8 @@ const STARS = Array.from({ length: 90 }, (_, i) => { const R = rng(i * 99 + 7); 
 export interface MapCallbacks {
   fly: (id: PlanetId) => void;
   autopilot: (id: PlanetId) => void;
+  /** Test builds only (VITE_TEST_KIT=1): jump straight into the planet's mine */
+  testMine?: (id: PlanetId) => void;
 }
 
 export class MapScene implements Scene {
@@ -127,6 +129,7 @@ export class MapScene implements Scene {
       <div class="btnrow">
         <button class="btn" id="go">Start transfer flight</button>
         <button class="btn ghost" id="auto" ${canAuto ? "" : "disabled"}>Autopilot</button>
+        ${this.cb.testMine ? `<button class="btn ghost" id="testMine">Test: open mine</button>` : ""}
       </div>
       <p class="fact">${canAuto
         ? "The autopilot skips straight to the landing."
@@ -139,5 +142,7 @@ export class MapScene implements Scene {
     if (ni) ni.oninput = () => commit((s) => { s.exoName = ni.value.trim().slice(0, 16); });
     $("go").onclick = () => this.cb.fly(p.id);
     $("auto").onclick = () => canAuto && this.cb.autopilot(p.id);
+    const tm = document.getElementById("testMine");
+    if (tm) tm.onclick = () => this.cb.testMine?.(p.id);
   }
 }

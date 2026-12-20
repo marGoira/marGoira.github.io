@@ -25,6 +25,7 @@ let view: View = "map";
 const map = new MapScene({
   fly: (id) => { orbit.start(id); show("orbit"); },
   autopilot: (id) => { lander.start(id); show("land"); },
+  testMine: import.meta.env.VITE_TEST_KIT === "1" ? (id) => { mine.start(id); show("mine"); } : undefined,
 });
 const orbit = new OrbitScene({
   toMap: () => show("map"),
@@ -48,6 +49,7 @@ function refreshHeader(): void {
 function show(v: View): void {
   view = v;
   for (const id of VIEWS) $("view-" + id).hidden = id !== v;
+  if (v !== "mine") $("brief").hidden = true;
   const playing = PLAY_VIEWS.includes(v);
   $("tabs").hidden = playing;
   setKeyboardEnabled(playing);
@@ -137,8 +139,11 @@ const startMine = import.meta.env.DEV && location.hash.startsWith("#mine-")
   : (import.meta.env.VITE_START_MINE as string | undefined);
 // Test builds: VITE_TEST_KIT=1 gives a fresh career resources to try the upgrades right away.
 if (import.meta.env.VITE_TEST_KIT === "1" && !state.tech.length && !state.credits && !state.research && !Object.keys(state.ore).length) {
-  commit((s) => { s.credits = 600; s.research = 400; s.ore = { ilmenite: 40, helium3: 16 }; s.visits.moon ??= 1; });
-  window.setTimeout(() => toast("Test build: you start with 600 CR, 400 RP and ore for the Mining research."), 400);
+  commit((s) => {
+    s.credits = 600; s.research = 500; s.visits.moon ??= 1;
+    s.ore = { ilmenite: 40, helium3: 16, hematite: 12, waterice: 12 };
+  });
+  window.setTimeout(() => toast("Test build: you start with 600 CR, 500 RP and ore for research. Every planet has a Test: open mine button."), 400);
 }
 const startedInMine = !!startMine && MineScene.available(startMine);
 if (startedInMine) {
